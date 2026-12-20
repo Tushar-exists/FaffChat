@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Faff Chat - High School Rebellion</title>
+    <title>FaffChat: chat you can search by meaning</title>
     <link rel="stylesheet" href="styles.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -71,7 +71,7 @@
                             <span class="status online">Online</span>
                         </div>
                     </div>
-                    <button id="logout-btn" class="btn-icon">
+                    <button id="logout-btn" aria-label="Log out" class="btn-icon">
                         <i class="fas fa-sign-out-alt"></i>
                     </button>
                 </div>
@@ -79,7 +79,7 @@
                 <div class="search-section">
                     <div class="search-box">
                         <i class="fas fa-search"></i>
-                        <input type="text" id="search-input" placeholder="Search messages...">
+                        <input type="text" id="search-input" aria-label="Search messages" placeholder="Search messages...">
                     </div>
                     <button id="search-btn" class="btn-secondary">Search</button>
                 </div>
@@ -120,8 +120,8 @@
                 
                 <div class="message-input-container">
                     <div class="message-input-wrapper">
-                        <input type="text" id="message-input" placeholder="Type your message..." disabled>
-                        <button id="send-btn" class="btn-send" disabled>
+                        <input type="text" id="message-input" maxlength="4000" aria-label="Message" placeholder="Type your message..." disabled>
+                        <button id="send-btn" aria-label="Send" class="btn-send" disabled>
                             <i class="fas fa-paper-plane"></i>
                         </button>
                     </div>

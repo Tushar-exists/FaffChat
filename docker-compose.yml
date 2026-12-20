@@ -1,23 +1,28 @@
-version: '3.8'
-
+# Starts the app with its own database: docker compose up
 services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: chat_app
+      POSTGRES_PASSWORD: password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chat_app"]
+      interval: 3s
+      retries: 20
+
   app:
     build: .
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3000:3000"
     environment:
-      - NODE_ENV=development
-      - DATABASE_URL=${DATABASE_URL}
-      - JWT_SECRET=${JWT_SECRET}
-      - HF_API_TOKEN=${HF_API_TOKEN}
-      - PORT=3000
-      - FRONTEND_URL=http://localhost:3000
-    volumes:
-      - .:/app
-      - /app/node_modules
-    networks:
-      - chat-network
+      DATABASE_URL: postgresql://postgres:password@db:5432/chat_app
+      JWT_SECRET: ${JWT_SECRET:-}
+      HF_API_TOKEN: ${HF_API_TOKEN:-}
 
-networks:
-  chat-network:
-    driver: bridge
+volumes:
+  db-data:

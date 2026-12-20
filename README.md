@@ -39,7 +39,7 @@ flowchart LR
 
 <br>
 
-Needs Node 18+, Docker and a Hugging Face token. Put `DATABASE_URL`, `JWT_SECRET` and `HF_API_TOKEN` in a `.env` file first.
+Needs Node 22+ and Docker. Copy `.env.example` to `.env` first. The tables are created when the server starts. Without a Hugging Face token, search matches words instead of meaning.
 
 ```bash
 git clone https://github.com/Tushar-exists/FaffChat.git
@@ -47,9 +47,9 @@ cd FaffChat
 npm install
 
 docker run -d --name faffchat-db -e POSTGRES_DB=chat_app -e POSTGRES_PASSWORD=password -p 5432:5432 pgvector/pgvector:pg16
-psql -h localhost -U postgres -d chat_app -f init.sql
 
 npm run dev      # http://localhost:3000
+npm test         # needs no database, keys or Docker
 ```
 
 </details>

@@ -8,21 +8,12 @@ const logger = winston.createLogger({
     winston.format.json()
   ),
   defaultMeta: { service: 'chat-app' },
-  transports: [
-    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
-    new winston.transports.File({ filename: 'logs/combined.log' }),
-  ],
+  // Hosts such as Render collect the console, so always write there.
+  transports: [new winston.transports.Console({ silent: process.env.NODE_ENV === 'test' })],
 });
-
-if (process.env.NODE_ENV !== 'production') {
-  logger.add(new winston.transports.Console({
-    format: winston.format.simple()
-  }));
-}
 
 const metrics = {
   messagesSent: 0,
-  messagesReceived: 0,
   activeConnections: 0,
   searchQueries: 0,
   errors: 0,
@@ -56,7 +47,8 @@ function logConnectionChange(type, userId) {
   });
 }
 
-function logSearchQuery(userId, query, resultCount, responseTime) {
+// The words people search for are private, so they are never logged.
+function logSearchQuery(userId, resultCount, responseTime) {
   metrics.searchQueries++;
   metrics.responseTimes.push(responseTime);
   
@@ -66,7 +58,6 @@ function logSearchQuery(userId, query, resultCount, responseTime) {
   
   logger.info('Search query', {
     userId,
-    query,
     resultCount,
     responseTime,
     timestamp: new Date().toISOString(),
@@ -90,8 +81,9 @@ function getMetrics() {
     ? metrics.responseTimes.reduce((a, b) => a + b, 0) / metrics.responseTimes.length 
     : 0;
     
+  const { responseTimes, ...counts } = metrics;
   return {
-    ...metrics,
+    ...counts,
     avgResponseTime: Math.round(avgResponseTime * 100) / 100
   };
 }

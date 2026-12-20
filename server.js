@@ -23,7 +23,8 @@ validateAndNormalizeEnv();
 const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
-const FRONTEND_URL = process.env.FRONTEND_URL || `http://localhost:${PORT}`;
+// The app serves its own pages, so other sites are only allowed if you name one.
+const FRONTEND_URL = process.env.FRONTEND_URL || false;
 
 const io = socketIo(server, {
   cors: {
@@ -32,26 +33,30 @@ const io = socketIo(server, {
   }
 });
 
-const connectedUsers = new Map();
-
 // --- Middleware Setup ---
 app.set('io', io);
-app.set('connectedUsers', connectedUsers);
+// Render and similar hosts sit behind one proxy; without this every visitor shares one rate limit.
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(cors({ origin: FRONTEND_URL, credentials: true }));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Serve static files like CSS, JS, or images from the 'public' folder
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --- API Rate Limiting ---
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 100,
-  message: 'Too many requests from this IP, please try again later.'
-});
-app.use('/api/', apiLimiter);
+const limiter = (max) =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please try again in a few minutes.' },
+  });
+app.use('/api/', limiter(600));
+app.use('/api/login', limiter(20)); // slows down password guessing
+app.post('/api/users', limiter(20));
 
 // --- API Routes ---
 app.use('/api', authRoutes);
@@ -72,54 +77,42 @@ app.get('/metrics', (req, res) => {
 });
 
 // --- Socket.IO Connection Handling ---
+// Each person has one room holding all their open tabs and devices.
+const roomOf = (userId) => `user:${userId}`;
+const isOnline = (userId) => io.sockets.adapter.rooms.has(roomOf(userId));
+
 io.on('connection', (socket) => {
-  logger.info(`User connected with socket ID: ${socket.id}`);
-
   socket.on('authenticate', async (token) => {
+    if (socket.userId) return;
     try {
-      if (!token) return socket.emit('auth_error', { message: 'Authentication token not provided.' });
+      const { userId } = jwt.verify(String(token), process.env.JWT_SECRET);
+      const user = await User.findById(userId);
+      if (!user || !socket.connected) return socket.emit('auth_error', { message: 'User not found.' });
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.userId);
+      const firstTab = !isOnline(user.id);
+      socket.userId = user.id;
+      socket.join(roomOf(user.id));
+      logConnectionChange('connect', user.id);
 
-      if (user) {
-        socket.userId = user.id;
-        socket.userName = user.name;
-        connectedUsers.set(user.id, socket.id);
-
-        logConnectionChange('connect', user.id);
-        socket.emit('authenticated', { userId: user.id, userName: user.name });
-        socket.broadcast.emit('user_online', { userId: user.id, userName: user.name });
-      } else {
-        socket.emit('auth_error', { message: 'User not found.' });
-      }
-    } catch (error) {
-      logError(error, { socketId: socket.id, event: 'authenticate' });
-      socket.emit('auth_error', { message: 'Authentication failed. Invalid token.' });
+      const online = [...new Set([...io.sockets.sockets.values()].map((s) => s.userId).filter(Boolean))];
+      socket.emit('authenticated', { userId: user.id, userName: user.name, online });
+      if (firstTab) socket.broadcast.emit('user_online', { userId: user.id });
+    } catch {
+      socket.emit('auth_error', { message: 'Authentication failed. Please log in again.' });
     }
   });
 
-  socket.on('typing', (data) => {
-    const recipientSocketId = connectedUsers.get(data.userId || data.receiverId);
-    if (recipientSocketId) {
-      io.to(recipientSocketId).emit('user_typing', { senderId: socket.userId });
-    }
-  });
-
-  socket.on('stop_typing', (data) => {
-    const recipientSocketId = connectedUsers.get(data.userId || data.receiverId);
-    if (recipientSocketId) {
-      io.to(recipientSocketId).emit('user_stop_typing', { senderId: socket.userId });
-    }
-  });
+  const forward = (from, to) =>
+    socket.on(from, (data) => {
+      if (socket.userId && data?.userId) io.to(roomOf(data.userId)).emit(to, { userId: socket.userId });
+    });
+  forward('typing', 'user_typing');
+  forward('stop_typing', 'user_stop_typing');
 
   socket.on('disconnect', () => {
-    if (socket.userId) {
-      connectedUsers.delete(socket.userId);
-      logConnectionChange('disconnect', socket.userId);
-      socket.broadcast.emit('user_offline', { userId: socket.userId, userName: socket.userName });
-    }
-    logger.info(`User disconnected: ${socket.id}`);
+    if (!socket.userId) return;
+    logConnectionChange('disconnect', socket.userId);
+    if (!isOnline(socket.userId)) io.emit('user_offline', { userId: socket.userId });
   });
 });
 
@@ -175,4 +168,6 @@ const gracefulShutdown = (signal) => {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
-startServer();
+if (require.main === module) startServer();
+
+module.exports = { app, server, io };

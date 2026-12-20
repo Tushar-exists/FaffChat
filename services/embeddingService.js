@@ -61,7 +61,7 @@ async function generateEmbedding(text) {
         const status = err?.status;
         const isRateLimited = status === 429 || message.toLowerCase().includes('rate');
         const isRetryable = isRateLimited || status === 503 || status === 502;
-        if (!isRateLimited) throw err;
+        if (!isRetryable) throw err;
         const backoffMs = Math.min(2000 * Math.pow(2, attempt), 15000);
         attempt += 1;
         if (attempt >= maxAttempts) break;

@@ -25,7 +25,7 @@ Authenticate user and get JWT token.
 Get current user information (requires auth).
 
 ### GET /api/users
-Get all users (requires auth).
+Get everyone's id and name (requires auth).
 
 ## Message Endpoints
 
@@ -38,16 +38,16 @@ Send a message (requires auth).
 }
 ```
 
-### GET /api/messages?userId=1&limit=99
-Get recent messages for a user (requires auth).
+### GET /api/messages/chats
+One entry per person you have talked to, with the latest message (requires auth).
 
 ### GET /api/conversation/:userId?limit=50
-Get conversation with specific user (requires auth).
+The newest messages with one person, oldest first, up to 100 (requires auth).
 
 ## Semantic Search Endpoints
 
 ### GET /api/semantic-search?q=query&limit=10
-Search messages semantically (requires auth). Returns items shaped like:
+Search your own messages by meaning (requires auth). If the embedding service is down it matches words instead, and `similarity_score` is `null`. Returns items shaped like:
 ```json
 {
   "id": 123,

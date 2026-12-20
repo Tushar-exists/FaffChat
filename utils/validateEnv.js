@@ -1,27 +1,18 @@
 const { logger } = require('./logger');
 
-function validateAndNormalizeEnv() {
-  if (!process.env.JWT_SECRET) {
-    process.env.JWT_SECRET = 'dev-insecure-secret-change-me';
-    logger.warn('JWT_SECRET not set. Using an insecure development default. Set JWT_SECRET in .env.');
+function validateAndNormalizeEnv(env = process.env) {
+  if (!env.JWT_SECRET) {
+    // With a known secret anyone could sign in as anyone, so never run in public without one.
+    if (env.NODE_ENV === 'production') throw new Error('JWT_SECRET must be set in production');
+    env.JWT_SECRET = 'dev-insecure-secret-change-me';
+    logger.warn('JWT_SECRET not set. Using an insecure development default.');
   }
-
-  if (!process.env.FRONTEND_URL) {
-    process.env.FRONTEND_URL = 'http://localhost:3000';
-    logger.info('FRONTEND_URL not set. Defaulting to http://localhost:3000');
+  if (!env.DATABASE_URL && !env.DB_HOST) {
+    logger.warn('No database configured. Set DATABASE_URL, or DB_HOST and the other DB_* values.');
   }
-
-  if (!process.env.DATABASE_URL) {
-    logger.warn('DATABASE_URL is not set. API endpoints that require the DB will fail until this is configured.');
+  if (!env.HF_API_TOKEN) {
+    logger.warn('HF_API_TOKEN not set. Search will match words instead of meaning.');
   }
-
-  return {
-    jwtSecret: process.env.JWT_SECRET,
-    frontendUrl: process.env.FRONTEND_URL,
-    databaseUrl: process.env.DATABASE_URL
-  };
 }
 
 module.exports = { validateAndNormalizeEnv };
-
-

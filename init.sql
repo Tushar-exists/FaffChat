@@ -46,3 +46,9 @@ CREATE TRIGGER update_messages_updated_at
 BEFORE UPDATE ON messages 
 FOR EACH ROW 
 EXECUTE FUNCTION update_updated_at_column();
+
+-- Supabase also serves the public schema over its REST API. With row level
+-- security on and no policies that API returns nothing; this server connects as
+-- the table owner and is not affected.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;

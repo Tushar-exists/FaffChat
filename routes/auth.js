@@ -7,9 +7,10 @@ const router = express.Router();
 
 router.post('/users', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, password } = req.body;
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!name || !email || !password) {
+    if (![name, email, password].every((v) => typeof v === 'string' && v.trim())) {
       return res.status(400).json({ error: 'Name, email, and password are required' });
     }
 
@@ -22,7 +23,7 @@ router.post('/users', async (req, res) => {
       return res.status(400).json({ error: 'User with this email already exists' });
     }
 
-    const user = await User.create(name, email, password);
+    const user = await User.create(name.trim().slice(0, 80), email, password);
 
     const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
@@ -36,15 +37,16 @@ router.post('/users', async (req, res) => {
     });
   } catch (error) {
     console.error('Error creating user:', error);
-    res.status(500).json({ error: 'Internal server error', details: error.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 

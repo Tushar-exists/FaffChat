@@ -515,3 +515,13 @@ body {
     background: #a8a8a8;
 }
 
+
+.user-item.unread h4::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 8px;
+    border-radius: 50%;
+    background: #667eea;
+}

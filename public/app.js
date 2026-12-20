@@ -6,6 +6,8 @@ class ChatApp {
         this.users = [];
         this.messages = [];
         this.typingTimeout = null;
+        this.online = new Set();
+        this.unread = new Set();
         
         this.initializeElements();
         this.bindEvents();
@@ -42,7 +44,7 @@ class ChatApp {
     bindEvents() {
         // Auth events
         this.tabBtns.forEach(btn => {
-            btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
+            btn.addEventListener('click', () => this.switchTab(btn));
         });
 
         this.loginForm.addEventListener('submit', (e) => this.handleLogin(e));
@@ -68,9 +70,9 @@ class ChatApp {
         });
     }
 
-    switchTab(tab) {
-        this.tabBtns.forEach(btn => btn.classList.remove('active'));
-        event.target.classList.add('active');
+    switchTab(button) {
+        const tab = button.dataset.tab;
+        this.tabBtns.forEach(btn => btn.classList.toggle('active', btn === button));
 
         if (tab === 'login') {
             this.loginForm.classList.remove('hidden');
@@ -206,16 +208,24 @@ class ChatApp {
         this.socket = io();
         const token = this.getAuthToken();
 
-        this.socket.emit('authenticate', token);
+        // Runs again after every reconnect, or messages would stop arriving
+        this.socket.on('connect', () => this.socket.emit('authenticate', token));
 
         this.socket.on('authenticated', (data) => {
-            // Sync online state for current user
-            this.updateUserStatus(this.currentUser.id, 'online');
-            // Ask server for who is online (if supported in future)
+            this.online = new Set(data.online);
+            this.users.forEach(user => this.showStatus(user.id));
         });
 
         this.socket.on('new_message', (message) => {
-            this.addMessage(message);
+            if (!this.users.some(u => u.id === message.sender_id)) {
+                this.loadUsers(); // someone who joined after this page loaded
+            }
+            if (message.sender_id === this.selectedUser?.id) {
+                this.hideTypingIndicator();
+                this.addMessage(message);
+            } else {
+                this.markUnread(message.sender_id);
+            }
         });
 
         this.socket.on('user_typing', (data) => {
@@ -231,11 +241,14 @@ class ChatApp {
         });
 
         this.socket.on('user_online', (data) => {
-            this.updateUserStatus(data.userId, 'online');
+            this.online.add(data.userId);
+            if (!this.users.some(u => u.id === data.userId)) this.loadUsers();
+            this.showStatus(data.userId);
         });
 
         this.socket.on('user_offline', (data) => {
-            this.updateUserStatus(data.userId, 'offline');
+            this.online.delete(data.userId);
+            this.showStatus(data.userId);
         });
     }
 
@@ -268,13 +281,16 @@ class ChatApp {
                         <i class="fas fa-user"></i>
                     </div>
                     <div class="user-details">
-                        <h4>${user.name}</h4>
+                        <h4>${this.escapeHtml(user.name)}</h4>
                         <span class="status">Offline</span>
                     </div>
                 `;
                 
                 userElement.addEventListener('click', () => this.selectUser(user));
                 this.usersContainer.appendChild(userElement);
+                this.showStatus(user.id);
+                userElement.classList.toggle('active', user.id === this.selectedUser?.id);
+                userElement.classList.toggle('unread', this.unread.has(user.id));
             }
         });
     }
@@ -290,12 +306,13 @@ class ChatApp {
         const userElement = document.querySelector(`[data-user-id="${user.id}"]`);
         if (userElement) {
             userElement.classList.add('active');
+            userElement.classList.remove('unread');
         }
+        this.unread.delete(user.id);
+        this.hideTypingIndicator();
         
         this.chatUserName.textContent = user.name;
-        // Do not force Online; default unknown until server events arrive
-        this.chatUserStatus.textContent = 'Offline';
-        this.chatUserStatus.className = 'status offline';
+        this.showStatus(user.id);
         
         // Enable message input
         this.messageInput.disabled = false;
@@ -313,7 +330,9 @@ class ChatApp {
             });
 
             if (response.ok) {
-                this.messages = await response.json();
+                const messages = await response.json();
+                if (this.selectedUser?.id !== userId) return; // moved to another chat meanwhile
+                this.messages = messages;
                 this.renderMessages();
             }
         } catch (error) {
@@ -357,7 +376,10 @@ class ChatApp {
         if (!this.selectedUser || !this.messageInput.value.trim()) return;
 
         const message = this.messageInput.value.trim();
+        const receiverId = this.selectedUser.id;
         this.messageInput.value = '';
+        this.socket.emit('stop_typing', { userId: receiverId });
+        clearTimeout(this.typingTimeout);
 
         try {
             const response = await fetch('/api/messages', {
@@ -367,21 +389,25 @@ class ChatApp {
                     'Authorization': `Bearer ${this.getAuthToken()}`
                 },
                 body: JSON.stringify({
-                    receiverId: this.selectedUser.id,
+                    receiverId,
                     message: message
                 })
             });
 
-            if (response.ok) {
-                const newMessage = await response.json();
-                this.addMessage(newMessage);
-            }
+            if (!response.ok) throw new Error(`Server answered ${response.status}`);
+            const newMessage = await response.json();
+            if (this.selectedUser?.id === receiverId) this.addMessage(newMessage);
         } catch (error) {
             console.error('Failed to send message:', error);
+            // Give the text back instead of losing it
+            if (!this.messageInput.value) this.messageInput.value = message;
+            this.messageInput.setCustomValidity('Not sent. Check your connection and try again.');
+            this.messageInput.reportValidity();
         }
     }
 
     handleTyping() {
+        this.messageInput.setCustomValidity('');
         if (!this.selectedUser) return;
 
         if (this.typingTimeout) {
@@ -454,22 +480,23 @@ class ChatApp {
             resultElement.className = 'search-result-item';
             
             const time = new Date(result.created_at).toLocaleString();
-            const raw = typeof result.similarity_score === 'number' ? result.similarity_score : 0;
-            const clamped = Math.max(0, Math.min(1, raw));
-            const score = Math.round(clamped * 100);
+            const score = typeof result.similarity_score === 'number'
+                ? `${Math.round(Math.max(0, Math.min(1, result.similarity_score)) * 100)}% match`
+                : 'Same words';
             
             resultElement.innerHTML = `
                 <div class="message-preview">${this.escapeHtml(result.message)}</div>
                 <div class="message-meta">
-                    <span>From: ${result.sender_name}</span>
+                    <span>From: ${this.escapeHtml(result.sender_name)}</span>
                     <span>${time}</span>
-                    <span class="similarity-score">${score}% match</span>
+                    <span class="similarity-score">${score}</span>
                 </div>
             `;
             
             resultElement.addEventListener('click', () => {
-                // Find and select the user who sent this message
-                const user = this.users.find(u => u.id === result.sender_id);
+                // Open the chat it belongs to, whichever side wrote it
+                const other = result.sender_id === this.currentUser.id ? result.receiver_id : result.sender_id;
+                const user = this.users.find(u => u.id === other);
                 if (user) {
                     this.selectUser(user);
                     this.searchResults.classList.add('hidden');
@@ -480,7 +507,13 @@ class ChatApp {
         });
     }
 
-    updateUserStatus(userId, status) {
+    markUnread(userId) {
+        this.unread.add(userId);
+        document.querySelector(`[data-user-id="${userId}"]`)?.classList.add('unread');
+    }
+
+    showStatus(userId) {
+        const status = this.online.has(userId) ? 'online' : 'offline';
         const userElement = document.querySelector(`[data-user-id="${userId}"]`);
         if (userElement) {
             const statusElement = userElement.querySelector('.status');

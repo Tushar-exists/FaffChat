@@ -16,7 +16,7 @@ class User {
   }
 
   static async findByEmail(email) {
-    const query = 'SELECT * FROM users WHERE email = $1';
+    const query = 'SELECT * FROM users WHERE lower(email) = lower($1)';
     const result = await db.query(query, [email]);
     return result.rows[0];
   }
@@ -27,8 +27,9 @@ class User {
     return result.rows[0];
   }
 
+  // Everyone signed in can see this list, so it leaves emails out.
   static async getAllUsers() {
-    const query = 'SELECT id, name, email, created_at FROM users ORDER BY name';
+    const query = 'SELECT id, name, created_at FROM users ORDER BY name';
     const result = await db.query(query);
     return result.rows;
   }
